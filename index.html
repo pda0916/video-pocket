@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https:; media-src blob:; base-uri 'none'; form-action 'none'">
+<title>影片口袋 · Video Pocket</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(155deg,#dff5ef,#f4f6fc 60%);min-height:100vh;color:#163331;font:16px/1.65 system-ui,sans-serif}
+main{width:min(92%,490px);margin:auto;padding:clamp(32px,9vh,100px) 0}
+header{display:flex;align-items:center;gap:12px;font-weight:750;letter-spacing:2px;font-size:13px}
+h1{margin:26px 0 0;font-size:32px}
+p,details,footer{color:#4d6565;font-size:14px}
+p{margin:6px 0 22px}
+form{background:white;padding:22px;border-radius:24px;box-shadow:0 15px 45px #17434612;margin-bottom:24px}
+label,summary{font-weight:650}
+button,input,select,video{width:100%;border-radius:14px;font:inherit;margin-top:12px;padding:13px;border:1px solid #cadbd9;background:#f6faf9;color:inherit}
+button{border:none;background:#076c5c;color:white;font-weight:650;cursor:pointer}
+button:disabled{opacity:.6}
+video{background:black;padding:0;max-height:32vh}
+[hidden]{display:none!important}a{color:#006758;display:block;text-align:center;padding:10px 0}
+#msg:not(:empty){margin:16px 0 0}
+footer{margin-top:24px;font-size:13px}
+</style>
+<main>
+<header><svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true"><rect width="42" height="42" rx="13" fill="#076c5c"/><path fill="white" d="M17 8v15l12-7.5z"/><path d="M9 23q12 19 24 0" stroke="#8af2cb" stroke-width="4" fill="none" stroke-linecap="round"/></svg>VIDEO POCKET</header>
+<h1>把影片存進相簿</h1>
+<p>貼上影片連結，預覽後從分享選單選「儲存影片」。</p>
+<form>
+<label for="url">影片或網頁網址</label>
+<input id="url" type="url" placeholder="https://…/video.mp4" required autocomplete="off" autocapitalize="none" spellcheck="false">
+<select hidden aria-label="選擇影片"></select>
+<button id="go">讀取影片</button>
+<p id="msg" role="status"></p>
+<section hidden>
+<video controls playsinline preload="metadata"></video>
+<button type="button" id="save">分享並儲存影片</button>
+<a id="download">下載到「檔案」</a>
+</section>
+<a hidden id="original" target="_blank" rel="noopener noreferrer">開啟原始連結 ↗</a>
+</form>
+<details><summary>哪些網址可以使用？</summary>
+<p>支援允許跨網站讀取的 MP4、MOV 和 M4V，以及直接包含這些影片的公開 HTML 網頁。無法解析需登入、受保護或動態串流的影片。建議使用 Safari。</p>
+<p>若網站限制讀取，可長按原始影片連結，嘗試下載連結檔案，再到「檔案」開啟影片，點分享 → 儲存影片。</p></details>
+<footer>只下載你有權保存的影片。本站不記錄網址，手機會直接連線至影片來源。</footer>
+</main>
+<script>
+const el=s=>document.querySelector(s)
+const form=el('form'),input=el('input'),list=el('select'),go=el('#go'),msg=el('#msg'),panel=el('section'),video=el('video'),save=el('#save'),download=el('#download'),original=el('#original')
+let file,controller
+function clean(){
+ if(file){URL.revokeObjectURL(download.href);video.removeAttribute('src');video.load();file=null}
+ original.removeAttribute("href");panel.hidden=original.hidden=true
+ msg.textContent=''
+}
+input.oninput=()=>{clean();list.hidden=true;list.replaceChildren();go.textContent='讀取影片'}
+list.onchange=clean
+function safe(value,base){
+ const u=new URL(value,base)
+ if(u.protocol!=='https:'||u.username||u.password) throw Error('請貼上完整的 HTTPS 網址。')
+ return u.href
+}
+form.onsubmit=async e=>{
+ e.preventDefault()
+ if(controller){controller.abort();return}
+ clean()
+ controller=new AbortController()
+ const signal=controller.signal
+ input.disabled=list.disabled=true
+ go.textContent='取消讀取'
+ msg.textContent='正在讀取連結…'
+ try{
+ let url=safe(list.value||input.value)
+ for(let n=0;n<2;n++){
+ original.href=url
+ const r=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer'})
+ if(!r.ok)throw Error('來源網站無法提供影片（HTTP '+r.status+'）。')
+ const type=(r.headers.get('content-type')||'').split(';')[0].trim()
+ if(type==='text/html'&&!n&&list.hidden){
+ const doc=new DOMParser().parseFromString(await r.text(),'text/html')
+ const links=new Set()
+ for(const node of doc.querySelectorAll('video[src],video source[src],meta[property^="og:video"][content],a[href]')){
+ const raw=node.getAttribute('src')||node.getAttribute('href')||node.getAttribute('content')
+ if(!raw||node.matches('meta')&&!/^og:video(:url|:secure_url)?$/.test(node.getAttribute('property')))continue
+ try{
+ const link=safe(raw,r.url)
+ if(node.matches('a')&&!/\.(mp4|mov|m4v)$/i.test(new URL(link).pathname))continue
+ if(!/\.(m3u8|mpd)(\?|$)/i.test(link))links.add(link)
+ }catch{}
+ }
+ if(!links.size)throw Error('找不到可下載的影片，請改貼 MP4 或 MOV 直連。')
+ for(const link of links)list.add(new Option('影片 '+(list.length+1)+' · '+new URL(link).pathname.split('/').pop(),link))
+ list.hidden=false
+ go.textContent='讀取所選影片'
+ msg.textContent='找到 '+links.size+' 個可能的影片連結，請選擇後讀取。'
+ return
+ }
+ if(!['video/mp4','video/quicktime','video/x-m4v','application/octet-stream',''].includes(type))throw Error('請使用 MP4、MOV 或 M4V 影片直連。')
+ msg.textContent='正在下載影片，請保持網頁開啟…'
+ const blob=await r.blob()
+ const head=await blob.slice(4,8).text()
+ if(!['ftyp','moov','mdat','wide','free'].includes(head))throw Error('無法辨識影片格式，請換一個連結。')
+ const mov=type==='video/quicktime'||/\.mov$/i.test(new URL(r.url).pathname)
+ file=new File([blob],mov?'影片.mov':'影片.mp4',{type:mov?'video/quicktime':'video/mp4'})
+ download.download=file.name
+ video.src=download.href=URL.createObjectURL(file)
+ save.hidden=!navigator.share||!navigator.canShare?.({files:[file]})
+ panel.hidden=false
+ msg.textContent=(file.size/1e6).toFixed(2)+' MB · '+(save.hidden?'請下載後從「檔案」分享至「照片」。':'請點下方分享按鈕，再選「儲存影片」。')
+ return
+ }
+ }catch(err){
+ original.hidden=signal.aborted||!original.getAttribute('href')||err instanceof TypeError&& !input.value.startsWith('https:')
+ msg.textContent=signal.aborted?'已取消。':err instanceof TypeError?'無法讀取，請檢查網址或確認來源允許跨網站下載。':err.message
+ }finally{
+ controller=null
+ input.disabled=list.disabled=false
+ go.textContent=list.hidden?'讀取影片':'讀取所選影片'
+ }
+}
+save.onclick=async()=>{
+ try{await navigator.share({files:[file]})}
+ catch(err){msg.textContent=err.name==='AbortError'?'已取消分享，可再次點選。':'請先下載到「檔案」，再分享並選「儲存影片」。'}
+}
+</script>
+</html>
+
