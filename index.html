@@ -45,7 +45,7 @@ footer{margin-top:24px;font-size:13px}
 <ol>
 <li>在 Safari 將本頁加入書籤，命名為「找影片」。</li>
 <li>點下方按鈕複製程式。打開書籤列表，長按「找影片」並編輯，將網址全部換成剛複製的內容，儲存。</li>
-<li>用 Safari 開啟單一 FB 影片，播放後點「找影片」書籤。若找到連結，長按並下載連結檔案，再到「檔案」分享 → 儲存影片。</li>
+<li>用 Safari 開啟單一 FB 影片，播放後點「找影片」書籤。若找到連結，點「複製影片直連」，回本頁貼上並讀取，再點分享 → 儲存影片。也可以長按連結下載到「檔案」。</li>
 </ol>
 <button id="copy" type="button">複製 Safari 書籤程式</button>
 <textarea hidden readonly aria-label="書籤程式" style="width:100%" rows="4"></textarea>
@@ -143,11 +143,16 @@ function findVideo(){
    if(u.protocol==='https:'&&/(^|\.)(fbcdn\.net|facebook\.com)$/i.test(u.hostname)&&!u.username&&!u.password&&!/\.(m3u8|mpd)$/i.test(u.pathname))urls.add(u.href)
   }catch{}
  }
- for(const v of document.querySelectorAll('video')){
+ for(const meta of document.querySelectorAll('meta[property="og:video"],meta[property="og:video:url"],meta[property="og:video:secure_url"]')){
+  add(meta.content)
+ }
+ if(!urls.size)for(const v of document.querySelectorAll('video')){
   const b=v.getBoundingClientRect()
   if(b.bottom>0&&b.top<innerHeight&&b.width&&b.height)add(v.currentSrc||v.src)
  }
- const id=location.pathname.match(/\/(?:reel|videos)\/(\d+)/)?.[1]||new URL(location.href).searchParams.get('v')
+ const canonical=document.querySelector('meta[property="og:url"]')?.content
+ const path=canonical?.startsWith('https://www.facebook.com/')?new URL(canonical).pathname:location.pathname
+ const id=path.match(/\/(?:reel|videos)\/(\d+)/)?.[1]||new URL(location.href).searchParams.get('v')
  if(!urls.size&&id&&/^\d+$/.test(id)){
   const scan=obj=>{
    if(!obj||typeof obj!=='object')return
@@ -173,6 +178,13 @@ function findVideo(){
   a.textContent='影片連結 '+(++i)
   a.style.cssText='display:block;padding:14px;color:blue'
   box.append(a)
+  const copy=document.createElement('button')
+  copy.textContent='複製影片直連'
+  copy.onclick=async()=>{
+   try{await navigator.clipboard.writeText(url);copy.textContent='已複製，請回影片口袋貼上'}
+   catch{prompt('請複製影片直連',url)}
+  }
+  box.append(copy)
  }
  const close=document.createElement('button')
  close.textContent='關閉'
