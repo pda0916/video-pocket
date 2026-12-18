@@ -40,6 +40,17 @@ footer{margin-top:24px;font-size:13px}
 </section>
 <a hidden id="original" target="_blank" rel="noopener noreferrer">開啟原始連結 ↗</a>
 </form>
+<details id="fb"><summary>Facebook 影片怎麼下載？</summary>
+<p>一般 FB 分享網址可能無法直接讀取。若你有權下載，可用 Safari 書籤在原頁找影片檔。只需設定一次。</p>
+<ol>
+<li>在 Safari 將本頁加入書籤，命名為「找影片」。</li>
+<li>點下方按鈕複製程式。打開書籤列表，長按「找影片」並編輯，將網址全部換成剛複製的內容，儲存。</li>
+<li>用 Safari 開啟單一 FB 影片，播放後點「找影片」書籤。若找到連結，長按並下載連結檔案，再到「檔案」分享 → 儲存影片。</li>
+</ol>
+<button id="copy" type="button">複製 Safari 書籤程式</button>
+<textarea hidden readonly aria-label="書籤程式" style="width:100%" rows="4"></textarea>
+<p>工具只在目前的 Facebook 頁面尋找影片，不會傳送連結給本站。分段串流、需授權或未提供完整檔案的影片可能無法下載。請勿分享含臨時授權的影片直連。</p>
+</details>
 <details><summary>哪些網址可以使用？</summary>
 <p>支援允許跨網站讀取的 MP4、MOV 和 M4V，以及直接包含這些影片的公開 HTML 網頁。無法解析需登入、受保護或動態串流的影片。建議使用 Safari。</p>
 <p>若網站限制讀取，可長按原始影片連結，嘗試下載連結檔案，再到「檔案」開啟影片，點分享 → 儲存影片。</p></details>
@@ -112,7 +123,7 @@ form.onsubmit=async e=>{
  }
  }catch(err){
  original.hidden=signal.aborted||!original.getAttribute('href')||err instanceof TypeError&& !input.value.startsWith('https:')
- msg.textContent=signal.aborted?'已取消。':err instanceof TypeError?'無法讀取，請檢查網址或確認來源允許跨網站下載。':err.message
+ msg.textContent=guide.open&&!signal.aborted?'無法直接讀取 FB 貼文，請參考下方 Safari 書籤步驟。':signal.aborted?'已取消。':err instanceof TypeError?'無法讀取，請檢查網址或確認來源允許跨網站下載。':err.message
  }finally{
  controller=null
  input.disabled=list.disabled=false
@@ -123,6 +134,63 @@ save.onclick=async()=>{
  try{await navigator.share({files:[file]})}
  catch(err){msg.textContent=err.name==='AbortError'?'已取消分享，可再次點選。':'請先下載到「檔案」，再分享並選「儲存影片」。'}
 }
+function findVideo(){
+ if(!/(^|\.)facebook\.com$/i.test(location.hostname))return alert('請先在 Safari 開啟 Facebook 影片頁。')
+ const urls=new Set()
+ function add(s){
+  try{
+   const u=new URL(s)
+   if(u.protocol==='https:'&&/(^|\.)(fbcdn\.net|facebook\.com)$/i.test(u.hostname)&&!u.username&&!u.password&&!/\.(m3u8|mpd)$/i.test(u.pathname))urls.add(u.href)
+  }catch{}
+ }
+ for(const v of document.querySelectorAll('video')){
+  const b=v.getBoundingClientRect()
+  if(b.bottom>0&&b.top<innerHeight&&b.width&&b.height)add(v.currentSrc||v.src)
+ }
+ const id=location.pathname.match(/\/(?:reel|videos)\/(\d+)/)?.[1]||new URL(location.href).searchParams.get('v')
+ if(!urls.size&&id&&/^\d+$/.test(id)){
+  const scan=obj=>{
+   if(!obj||typeof obj!=='object')return
+   if(String(obj.id)===id||String(obj.video_id)===id){
+    for(const key of ['browser_native_hd_url','browser_native_sd_url','playable_url_quality_hd','playable_url'])add(obj[key])
+   }
+   for(const val of Object.values(obj))scan(val)
+  }
+  for(const script of document.querySelectorAll('script[type="application/json"]')){
+   if(script.textContent.includes(id))try{scan(JSON.parse(script.textContent))}catch{}
+  }
+ }
+ if(!urls.size)return alert('找不到完整影片檔。請開啟單一影片並播放再試。若只有分段串流，本工具無法下載。')
+ const box=document.createElement('dialog')
+ box.style.cssText='padding:24px;background:white;color:black;border:0;border-radius:16px;max-width:80vw'
+ box.textContent='長按連結，選擇下載連結檔案'
+ let i=0
+ for(const url of urls){
+  const a=document.createElement('a')
+  a.href=url
+  a.rel='noreferrer noopener'
+  a.target='_blank'
+  a.textContent='影片連結 '+(++i)
+  a.style.cssText='display:block;padding:14px;color:blue'
+  box.append(a)
+ }
+ const close=document.createElement('button')
+ close.textContent='關閉'
+ close.onclick=()=>box.remove()
+ box.append(close)
+ document.body.append(box)
+ box.showModal()
+}
+const guide=el('#fb')
+input.addEventListener?.('input',()=>{
+ try{guide.open=/(^|\.)(facebook\.com|fb\.watch|fb\.com)$/i.test(new URL(input.value).hostname)}catch{guide.open=false}
+})
+el('#copy').onclick=async e=>{
+ const code='javascript:'+encodeURIComponent('('+findVideo.toString()+')()')
+ try{await navigator.clipboard.writeText(code);e.target.textContent='已複製，請編輯書籤網址'}
+ catch{const area=el('textarea');area.hidden=false;area.value=code;area.select();e.target.textContent='請手動複製下方程式'}
+}
 </script>
 </html>
+
 
